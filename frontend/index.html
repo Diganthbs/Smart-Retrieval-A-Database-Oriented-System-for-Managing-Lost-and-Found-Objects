@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lost & Found - Browse Items</title>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>🔍 Lost & Found</h1>
+      <div class="nav-buttons">
+        <a href="register.html">Register</a>
+        <a href="login.html">Login</a>
+        <a href="post.html" class="btn-primary">+ Report Item</a>
+      </div>
+    </div>
+
+    <div id="userInfo" class="user-info" style="display: none;">
+      <span id="userName"></span>
+      <button class="btn btn-secondary logout-btn" onclick="logout()">Logout</button>
+    </div>
+
+    <div class="search-section">
+      <input type="text" id="q" class="search-input" placeholder="🔍 Search by title or description..." onkeypress="handleKeyPress(event)">
+      <button id="searchBtn" class="btn">Search</button>
+      <button id="clearBtn" class="btn btn-secondary" style="display: none;">Clear</button>
+    </div>
+
+    <div class="filter-section">
+      <div class="filter-group">
+        <label>Status</label>
+        <select id="statusFilter">
+          <option value="">All Status</option>
+          <option value="lost">Lost</option>
+          <option value="found">Found</option>
+        </select>
+      </div>
+      <div class="filter-group">
+        <label>Category</label>
+        <select id="categoryFilter">
+          <option value="">All Categories</option>
+          <option value="1">Wallet</option>
+          <option value="2">Phone</option>
+          <option value="3">Bag</option>
+          <option value="4">Keys</option>
+          <option value="5">Clothing</option>
+          <option value="6">Other</option>
+        </select>
+      </div>
+      <div class="filter-group">
+        <label>Location</label>
+        <select id="locationFilter">
+          <option value="">All Locations</option>
+          <option value="1">Campus</option>
+          <option value="2">Bus Stand</option>
+          <option value="3">Metro</option>
+          <option value="4">Office</option>
+          <option value="5">Mall</option>
+          <option value="6">Other</option>
+        </select>
+      </div>
+    </div>
+
+    <div id="items" class="items-grid"></div>
+    <div id="loading" class="loading" style="display: none;">Loading items...</div>
+    <div id="emptyState" class="empty-state" style="display: none;">
+      <p>No items found. Be the first to report a lost item!</p>
+    </div>
+  </div>
+
+  <script src="js/app.js"></script>
+  <script>
+    let currentFilters = {};
+
+    async function checkUser() {
+      try {
+        const user = await currentUser();
+        if (user && user.user) {
+          document.getElementById('userInfo').style.display = 'flex';
+          document.getElementById('userName').textContent = `Welcome, ${user.user.name}`;
+        }
+      } catch (err) {
+        console.error('Error checking user:', err);
+      }
+    }
+
+    async function logout() {
+      try {
+        await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
+        window.location.reload();
+      } catch (err) {
+        console.error('Logout error:', err);
+      }
+    }
+
+    function handleKeyPress(event) {
+      if (event.key === 'Enter') {
+        loadItems();
+      }
+    }
+
+    function updateFilters() {
+      currentFilters = {
+        q: document.getElementById('q').value.trim(),
+        status: document.getElementById('statusFilter').value,
+        category_id: document.getElementById('categoryFilter').value,
+        location_id: document.getElementById('locationFilter').value
+      };
+      
+      if (currentFilters.q) {
+        document.getElementById('clearBtn').style.display = 'inline-block';
+      } else {
+        document.getElementById('clearBtn').style.display = 'none';
+      }
+    }
+
+    async function loadItems() {
+      updateFilters();
+      const params = new URLSearchParams();
+      Object.keys(currentFilters).forEach(key => {
+        if (currentFilters[key]) {
+          params.set(key, currentFilters[key]);
+        }
+      });
+
+      document.getElementById('items').innerHTML = '';
+      document.getElementById('loading').style.display = 'block';
+      document.getElementById('emptyState').style.display = 'none';
+
+      try {
+        const res = await fetch('/api/items?' + params.toString());
+        const data = await res.json();
+        
+        document.getElementById('loading').style.display = 'none';
+        
+        if (!data.items || data.items.length === 0) {
+          document.getElementById('emptyState').style.display = 'block';
+          return;
+        }
+
+        const grid = document.getElementById('items');
+        data.items.forEach(it => {
+          const card = document.createElement('div');
+          card.className = `item-card ${it.status === 'found' ? 'found' : ''}`;
+          
+          const date = new Date(it.reported_date).toLocaleDateString();
+          const statusBadge = it.status === 'found' 
+            ? '<span class="badge badge-status badge-found">✓ Found</span>'
+            : '<span class="badge badge-status badge-lost">⚠ Lost</span>';
+          
+          card.innerHTML = `
+            <div class="item-header">
+              <div>
+                <div class="item-title">${escapeHtml(it.title)}</div>
+                <div class="item-meta">
+                  ${it.category_name ? `<span class="badge badge-category">${escapeHtml(it.category_name)}</span>` : ''}
+                  ${it.location_name ? `<span class="badge badge-location">📍 ${escapeHtml(it.location_name)}</span>` : ''}
+                  ${statusBadge}
+                </div>
+              </div>
+            </div>
+            <div class="item-description">${escapeHtml(it.description || 'No description provided.')}</div>
+            <div class="item-footer">
+              <span class="item-date">📅 ${date}</span>
+              <a href="item.html?id=${it.id}" class="item-link">View Details →</a>
+            </div>
+          `;
+          
+          grid.appendChild(card);
+        });
+      } catch (err) {
+        document.getElementById('loading').style.display = 'none';
+        document.getElementById('items').innerHTML = 
+          '<div class="message message-error">Error loading items. Please try again.</div>';
+        console.error('Error loading items:', err);
+      }
+    }
+
+    function escapeHtml(text) {
+      const div = document.createElement('div');
+      div.textContent = text;
+      return div.innerHTML;
+    }
+
+    function clearSearch() {
+      document.getElementById('q').value = '';
+      document.getElementById('statusFilter').value = '';
+      document.getElementById('categoryFilter').value = '';
+      document.getElementById('locationFilter').value = '';
+      loadItems();
+    }
+
+    // Event listeners
+    document.getElementById('searchBtn').onclick = loadItems;
+    document.getElementById('clearBtn').onclick = clearSearch;
+    document.getElementById('statusFilter').onchange = loadItems;
+    document.getElementById('categoryFilter').onchange = loadItems;
+    document.getElementById('locationFilter').onchange = loadItems;
+
+    // Initialize
+    checkUser();
+    loadItems();
+  </script>
+</body>
+</html>
